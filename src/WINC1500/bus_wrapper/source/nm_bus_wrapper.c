@@ -3,7 +3,7 @@
 #include "bsp/include/nm_bsp.h"
 #include <stdint.h>
 #include <string.h>
-#include "bus_wrapper/include/nm_bus_wrapper.h"
+#include "nm_bus_wrapper.h"
 
 
 #define NM_BUS_MAX_TRX_SZ    256
@@ -16,8 +16,11 @@ tstrNmBusCapabilities egstrNmBusCapabilities = {
 
 // Declare your existing working SPI function from your codebase
 // (Ensure this name and prototype match your exact function signature)
-extern void m2mStub_SpiTxRx(uint8_t *p_txBuf, uint8_t *p_rxBuf, uint16_t length);
-
+// extern void m2mStub_SpiTxRx(uint8_t *p_txBuf, uint8_t *p_rxBuf, uint16_t length);
+void m2mStub_SpiTxRx(uint8_t *p_txBuf,
+                    uint16_t txLen,
+                    uint8_t *p_rxBuf,
+                    uint16_t rxLen);
 
 
 sint8 nm_bus_init(void *pvinit)
@@ -47,7 +50,8 @@ sint8 nm_bus_ioctl(uint8_t u8Cmd, void* pvParameter)
             LATEbits.LATE7 = 0; 
             
             // 2. Execute full-duplex transmission over your SPI peripheral
-            m2mStub_SpiTxRx(pstrParam->pu8InBuf, pstrParam->pu8OutBuf, pstrParam->u16Sz);
+            // m2mStub_SpiTxRx(pstrParam->pu8InBuf, pstrParam->pu8OutBuf, pstrParam->u16Sz);
+            m2mStub_SpiTxRx(pstrParam->pu8InBuf, pstrParam->u16Sz, pstrParam->pu8OutBuf, pstrParam->u16Sz);
             
             // 3. De-assert Chip Select (RE7 High) the moment transmission completes
             LATEbits.LATE7 = 1; 

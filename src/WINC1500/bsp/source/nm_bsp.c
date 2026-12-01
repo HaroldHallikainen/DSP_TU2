@@ -72,6 +72,18 @@ void m2m_wifi_asm_isr(void)
 }
 
 
+extern volatile uint32_t MillisecondCounter;
+
+void nm_bsp_sleep(uint32 u32TimeMsec)
+{
+    uint32_t start = MillisecondCounter;
+    while ((MillisecondCounter - start) < u32TimeMsec)
+    {
+        Nop();
+    }
+}
+
+
 // 6. Reset the board metrics (Can be left empty)
 void nm_bsp_reset(void)
 {
