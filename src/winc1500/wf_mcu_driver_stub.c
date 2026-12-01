@@ -18,6 +18,7 @@ limitations under the License.
 #include "winc1500_api.h"
 #include "definitions.h"                // SYS function prototypes
 #include "main.h"             // Access to Timer1Counter which counts milliseconds
+#include "nm_bus_wrapper.h"
 
 
 // uint32_t GetOneMsCounter(void); 

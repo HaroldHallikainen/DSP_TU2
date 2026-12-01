@@ -2,3 +2,7 @@
 dist/
 .generated_files/
 *.00
+DSP_TU2.X/build/
+DSP_TU2.X/dist/
+DSP_TU2.X/nbproject/private/
+DSP_TU2.X/queuelogs/

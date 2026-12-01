@@ -178,6 +178,7 @@ void _general_exception_handler(void)
     Refer to the XC32 User's Guide for additional information.
  */
 
+#if 0 // original code
 void __attribute__((noreturn)) _bootstrap_exception_handler(void)
 {
     /* Mask off the ExcCode Field from the Cause Register
@@ -192,6 +193,87 @@ void __attribute__((noreturn)) _bootstrap_exception_handler(void)
         #endif
     }
 }
+
+#endif
+
+void __attribute__((noreturn)) _bootstrap_exception_handler(void)
+{
+    static volatile uint32_t _excep_code;
+    static volatile uint32_t _excep_addr;
+    static volatile uint32_t _bad_vaddr;
+    static char excep_buf[128];
+
+    _excep_code = (_CP0_GET_CAUSE() & 0x0000007C) >> 2;
+    _excep_addr = _CP0_GET_EPC();
+    _bad_vaddr  = _CP0_GET_BADVADDR();
+
+    sprintf(excep_buf,
+            "\r\n*** BOOTSTRAP EXCEPTION ***\r\n"
+            "Cause: 0x%02X | EPC: 0x%08X | BadVA: 0x%08X\r\n",
+            (unsigned int)_excep_code,
+            (unsigned int)_excep_addr,
+            (unsigned int)_bad_vaddr);
+    PrintString(excep_buf);
+
+    while (1)
+    {
+        WDT_Clear();
+        #if defined(__DEBUG) || (defined(__DEBUG_D) && defined(__XC32))
+            __builtin_software_breakpoint();
+        #endif
+    }
+}
+
+
+#if 0
+void __attribute__((nomips16)) _general_exception_handler(void)
+{
+    static volatile uint32_t _excep_code;
+    static volatile uint32_t _excep_addr;
+    static volatile uint32_t _bad_vaddr;
+    static char excep_buf[160];
+    const char *cause_str;
+
+    _excep_code = (_CP0_GET_CAUSE() & 0x0000007C) >> 2;
+    _excep_addr = _CP0_GET_EPC();
+    _bad_vaddr  = _CP0_GET_BADVADDR();
+
+    switch (_excep_code)
+    {
+        case 0x00: cause_str = "Interrupt"; break;
+        case 0x04: cause_str = "AdEL (Address error - load/ifetch)"; break;
+        case 0x05: cause_str = "AdES (Address error - store)"; break;
+        case 0x06: cause_str = "IBE (Bus error - instruction fetch)"; break;
+        case 0x07: cause_str = "DBE (Bus error - data load/store)"; break;
+        case 0x08: cause_str = "Syscall"; break;
+        case 0x09: cause_str = "Breakpoint"; break;
+        case 0x0A: cause_str = "RI (Reserved instruction)"; break;
+        case 0x0B: cause_str = "CpU (Coprocessor unusable)"; break;
+        case 0x0C: cause_str = "Ov (Arithmetic overflow)"; break;
+        case 0x0D: cause_str = "Tr (Trap)"; break;
+        case 0x17: cause_str = "WATCH (Watchpoint)"; break;
+        case 0x1A: cause_str = "DSPDis (DSP ASE disabled)"; break;
+        default:   cause_str = "Unknown exception"; break;
+    }
+
+    sprintf(excep_buf,
+            "\r\n*** GENERAL EXCEPTION ***\r\n"
+            "Cause: 0x%02X - %s\r\n"
+            "EPC  : 0x%08X\r\n"
+            "BadVA: 0x%08X\r\n",
+            (unsigned int)_excep_code, cause_str,
+            (unsigned int)_excep_addr, (unsigned int)_bad_vaddr);
+
+    PrintString(excep_buf);
+
+    while (1)
+    {
+        WDT_Clear();
+        Nop();
+    }
+}
+#endif
+
 /*******************************************************************************
   Function:
     void _cache_err_exception_handler ( void )

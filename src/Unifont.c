@@ -144,7 +144,7 @@ uint8_t RowPixelMask=0x80;          // Bit mask to left most pixel
         CharY+=16;
         break;
       case '\f':    // Form Feed, \f
-        CharX=0;    // Bact to top left corner
+        CharX=0;    // Back to top left corner
         CharY=0;
         break;
       case 0x0f:    // Shift out to white text on black. Use \016 in printf

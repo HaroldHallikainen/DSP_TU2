@@ -1,247 +1,142 @@
-/*==============================================================================
-Copyright 2016 Microchip Technology Inc.
+#include <xc.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
+#include "driver/include/m2m_wifi.h" // For Wi-Fi events (like M2M_WIFI_RESP_GET_SYS_TIME)
+#include "socket/include/socket.h"   // For IP/DHCP events (like macro value 50)
+#include "winc1500/driver/include/m2m_wifi.h" // Exposes M2M_WIFI_RESP_DNS_RESOLVE
 
-    http://www.apache.org/licenses/LICENSE-2.0
 
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-==============================================================================*/
+// Local 19.4.4 macro value 50 mapping for the DHCP IP Assigned event
+#ifndef M2M_1944_IP_ASSIGNED
+#define M2M_1944_IP_ASSIGNED    (50)
+#endif
 
-#include "winc1500_api.h"
-#include "main.h"         // access to dprintf and StreingBuf
-#include "RTC.h"          // Code to set RTC based on NTP
-// #include "demo_config.h"
+// Force exact 19.4.4 driver event alignment for asynchronous DNS replies
+#ifndef M2M_WIFI_RESP_DNS_RESOLVE
+#define M2M_WIFI_RESP_DNS_RESOLVE    (15) 
+#endif
+        
+// Forward function declaration for your universal console output
+extern void dprintf(const char *format, ...);
 
-// #if defined(USING_AP_SCAN)
-#if 1
+// Global and file-scope tracking variables
+volatile bool g_ipAddressAssigned = false;
+volatile bool g_systemTimeValid = false;
+int WiFiConnected = 0;
 
-// event flags for demo applications
-static bool g_driverInitComplete;
-static bool g_scanComplete;
-static bool g_scanResultReady;
-static bool g_connectionStateChanged;
-static bool g_ipAddressAssigned;
-static bool g_rssiReady;
-static bool g_provisionInfoReady;
-static bool g_wpsReady;
-static bool g_prngReady;
-static bool g_connectionInfoReady;
-uint8_t NumAps;
-char SSID[33];
-int WiFiConnected=0;
-int8_t RSSI;
-uint32_t IpAddress;
-uint32_t DNS;
-uint32_t Gateway;
-uint32_t SubnetMask;
+static uint8_t NumAps = 0; 
+static uint8_t current_scan_index = 0;
 
-void m2m_wifi_handle_events(t_m2mWifiEventType eventCode, t_wifiEventData *p_eventData)
+// Global structure variable to hold your last verified time payload
+tstrSystemTime g_last_validated_ntp_time;
+
+// Application variables to track leased network configurations
+uint32_t IpAddress = 0;
+uint32_t DNS = 0;
+uint32_t Gateway = 0;
+uint32_t SubnetMask = 0;
+
+// Global buffer strings used for command parsing outputs
+char SSID[33] = {0};
+
+void app_wifi_handle_events(uint8_t eventCode, void *p_eventData)
 {
-    switch (eventCode)
+    // Declare all structural layout pointers at the absolute top of the function (C89 Standard compliance)
+    tstrM2mWifiStateChanged *pstrState = NULL;
+    tstrSystemTime *pstrTime = NULL;
+    tstrM2MConnInfo *pstrConnInfo = NULL;
+    tstrM2MIPConfig *pstrIPConfig = NULL;
+    tstrM2mScanDone *pstrScanDone = NULL;
+    tstrM2mWifiscanResult *pstrBssConfig = NULL;
+
+    switch(eventCode) 
     {
-        case M2M_WIFI_DRIVER_INIT_EVENT:
-            g_driverInitComplete = true;
-            break;
+        case M2M_WIFI_RESP_CON_STATE_CHANGED:
+            pstrState = (tstrM2mWifiStateChanged *)p_eventData;
+            WiFiConnected = (int)pstrState->u8CurrState; 
             
-        case M2M_WIFI_CONN_STATE_CHANGED_EVENT:
-            // event data in p_eventData->connState
-            WiFiConnected=(int)p_eventData->connState.u8CurrState;
-            g_connectionStateChanged = true;
-            break;
-            
-        case M2M_WIFI_SYS_TIME_EVENT:
-            // event data in p_eventData->sysTime
-            dprintf("   EVENT: M2M_WIFI_SYS_TIME_EVENT\r\n");
-            dprintf("WiFi System Time: ");
-            dprintf("%u-%02hi-%02huT%02hu:%02hu:%02hu\r\n>",p_eventData->sysTime.u16Year, 
-              p_eventData->sysTime.u8Month, p_eventData->sysTime.u8Day,
-              p_eventData->sysTime.u8Hour, p_eventData->sysTime.u8Minute,
-              p_eventData->sysTime.u8Second);
-            if ( p_eventData != NULL && p_eventData->sysTime.u16Year > 2000) {
-              // Safe, immediate memory copy outside of critical loops
-              memcpy(&g_last_validated_ntp_time, &p_eventData->sysTime, sizeof(tstrSystemTime));
-              g_time_valid = true; // Mark that the buffer contains fresh data
+            if (pstrState->u8CurrState == M2M_WIFI_CONNECTED) 
+            {
+                // Request the internal stack to bind the DHCP client engines
+                m2m_wifi_request_dhcp_client(); 
             }
             break;
             
-        case M2M_WIFI_CONN_INFO_RESPONSE_EVENT:
-            // event data in p_eventData->connInfo
-            // dprintf("   EVENT: M2M_WIFI_CONN_INFO_RESPONSE_EVENT\r\n");
-            IpAddress=(uint32_t)p_eventData->connInfo.au8IPAddr[3];
-            IpAddress=IpAddress<<8;
-            IpAddress+=(uint32_t)p_eventData->connInfo.au8IPAddr[2];
-            IpAddress=IpAddress<<8;
-            IpAddress+=(uint32_t)p_eventData->connInfo.au8IPAddr[1];
-            IpAddress=IpAddress<<8;
-            IpAddress+=(uint32_t)p_eventData->connInfo.au8IPAddr[0];
-            strcpy(SSID,p_eventData->connInfo.acSSID);
-            RSSI=p_eventData->connInfo.s8RSSI;
-            g_connectionInfoReady=true;
-             break;
+        case M2M_1944_IP_ASSIGNED: 
+            pstrIPConfig = (tstrM2MIPConfig *)p_eventData;
             
-        case M2M_WIFI_IP_ADDRESS_ASSIGNED_EVENT:
-            // Occurs in STA mode when an IP address is assigned to the host MCU
-            // Occurs in SoftAP mode when a client joins the AP network
-            
-            // event data in p_eventData->ipConfig
-            // dprintf("   EVENT: M2M_WIFI_IP_ADDRESS_ASSIGNED_EVENT. IP Address = %x\r\n", p_eventData->ipConfig.u32StaticIp);
-            IpAddress=p_eventData->ipConfig.u32StaticIp;
-            DNS=p_eventData->ipConfig.u32DNS;
-            Gateway=p_eventData->ipConfig.u32Gateway;
-            SubnetMask=p_eventData->ipConfig.u32SubnetMask;
+            IpAddress   = pstrIPConfig->u32StaticIP;
+            DNS         = pstrIPConfig->u32DNS;
+            Gateway     = pstrIPConfig->u32Gateway;
+            SubnetMask  = pstrIPConfig->u32SubnetMask;
             g_ipAddressAssigned = true;
+            
+
+            dprintf("\r\n(APP)(INFO) DHCP IP Assigned Successfully!\r\n");
+            dprintf("   IP Address : %u.%u.%u.%u\r\n",
+                    (unsigned int)(IpAddress & 0xFF),
+                    (unsigned int)((IpAddress >> 8) & 0xFF),
+                    (unsigned int)((IpAddress >> 16) & 0xFF),
+                    (unsigned int)((IpAddress >> 24) & 0xFF));
+
+            // Query the chip's internal background SNTP clock tracking registers
+            m2m_wifi_get_sytem_time();
+            break;
+
+        case M2M_WIFI_RESP_GET_SYS_TIME:
+            pstrTime = (tstrSystemTime *)p_eventData;
+            
+            // Only capture and print if the year has successfully passed uninitialized boundaries
+            if (pstrTime->u16Year > 0) 
+            {
+                dprintf("   EVENT: M2M_WIFI_SYS_TIME_EVENT\r\n");
+                dprintf("WiFi System Time: %u-%02u-%02uT%02u:%02u:%02u\r\n",
+                        pstrTime->u16Year, pstrTime->u8Month, pstrTime->u8Day,
+                        pstrTime->u8Hour, pstrTime->u8Minute, pstrTime->u8Second);
+                        
+                // Execute a safe data memory copy to your global structure variable
+                memcpy(&g_last_validated_ntp_time, pstrTime, sizeof(tstrSystemTime));
+                g_systemTimeValid = true;
+            }
             break;
             
-        case M2M_WIFI_WPS_EVENT:
-            // event data in p_eventData->wpsInfo
-            dprintf("   EVENT: M2M_WIFI_WPS_EVENT\r\n");
-            g_wpsReady = true;
+        case M2M_WIFI_RESP_SCAN_DONE:
+            pstrScanDone = (tstrM2mScanDone *)p_eventData;
+            NumAps = pstrScanDone->u8NumofCh; 
+            current_scan_index = 0; 
+            
+            dprintf("\r\nWi-Fi Scan Complete! Found %d networks.\r\n", NumAps);
+            if (NumAps > 0) {
+                m2m_wifi_req_scan_result(0);
+            }
             break;
             
-        case M2M_WIFI_IP_CONFLICT_EVENT:
-            // event data in p_eventData->conflictedIpAddress
-            dprintf("   EVENT: M2M_WIFI_IP_CONFLICT_EVENT\r\n");
-            break;
+        case M2M_WIFI_RESP_SCAN_RESULT:
+            pstrBssConfig = (tstrM2mWifiscanResult *)p_eventData;
             
-        case M2M_WIFI_SCAN_DONE_EVENT:
-            // event data in p_eventData->scanDone
-            NumAps=p_eventData->scanDone.u8NumofCh;
-            // dprintf("   EVENT: M2M_WIFI_SCAN_DONE_EVENT\r\n");
-            g_scanComplete = true;
-            break;
+            dprintf("  [%2d] RSSI: %3d dBm  SSID: %s\r\n", 
+                    (int)current_scan_index, 
+                    (int)pstrBssConfig->s8rssi, 
+                    (char *)pstrBssConfig->au8SSID);
             
-        case M2M_WIFI_SCAN_RESULT_EVENT:
-            // event data in p_eventData->scanResult
-            strcpy(SSID,p_eventData->scanResult.au8SSID);
-            RSSI=p_eventData->scanResult.s8Rssi;
-            // dprintf("   EVENT: M2M_WIFI_SCAN_RESULT_EVENT\r\n");
-            g_scanResultReady = true;
+            current_scan_index++;
+            if (current_scan_index < NumAps) {
+                m2m_wifi_req_scan_result(current_scan_index);
+            } else {
+                current_scan_index = 0; 
+                dprintf(">\r\n");
+            }
             break;
-            
-        case M2M_WIFI_RSSI_EVENT:
-            // event data in p_eventData->rssi
-            g_rssiReady = true;
-            break;
-            
-        case M2M_WIFI_PROVISION_INFO_EVENT:
-            // event data in p_eventData->provisionInfo
-            dprintf("   EVENT: M2M_WIFI_PROVISION_INFO_EVENT\r\n");
-            g_provisionInfoReady = true;
-            break;
-            
-        case M2M_WIFI_DEFAULT_CONNNECT_EVENT:
-            // event data in p_eventData->defaultConnInfo
-            dprintf("   EVENT: M2M_WIFI_DEFAULT_CONNNECT_EVENT\r\n");
-            break;
-            
-        case M2M_WIFI_PRNG_EVENT:
-            dprintf("   EVENT: M2M_WIFI_PRNG_EVENT\r\n");
-            // event data in p_eventData->prng
-            g_prngReady = true;
+
+        case M2M_WIFI_RESP_CONN_INFO:
+            pstrConnInfo = (tstrM2MConnInfo *)p_eventData;
+            strcpy(SSID, (char *)pstrConnInfo->acSSID);
             break;
             
         default:
-            dprintf("!!!! Unknown Wi-Fi event (%d)\r\r\n", eventCode);
             break;
     }
 }
-
-void m2m_error_handle_events(uint32_t errorCode)  // See t_m2mWifiErrorCodes
-{
-    dprintf("   \nERROR EVENT: %lu\r\n", (long unsigned int)errorCode);
-}
-
-void ClearWiFiEventStates(void)
-{
-    g_driverInitComplete        = false;
-    g_scanComplete              = false;
-    g_scanResultReady           = false;
-    g_connectionStateChanged    = false; 
-    g_ipAddressAssigned         = false;
-    g_rssiReady                 = false;
-    g_provisionInfoReady        = false;
-    g_wpsReady                  = false;
-    g_prngReady                 = false;
-}
-
-bool isDriverInitComplete(void)
-{
-    bool res = g_driverInitComplete;
-    g_driverInitComplete = false;
-    return res;
-}
-
-bool isScanComplete(void)
-{
-    bool res = g_scanComplete;
-    g_scanComplete = false;
-    return res;
-}
-
-bool isScanResultReady(void)
-{
-    bool res = g_scanResultReady;
-    g_scanResultReady = false;
-    return res;
-}
-
-bool isConnectionStateChanged(void)
-{
-    bool res = g_connectionStateChanged;
-    g_connectionStateChanged = false;
-    return res;
-}
-
-bool isIpAddressAssigned(void)
-{
-    bool res = g_ipAddressAssigned;
-    g_ipAddressAssigned = false;
-    return res;
-}
-
-bool isRssiReady(void)
-{
-    bool res = g_rssiReady;
-    g_rssiReady = false;
-    return res;
-}
-
-bool isProvisionInfoReady(void)
-{
-    bool res = g_provisionInfoReady;
-    g_provisionInfoReady = false;
-    return res;
-}
-
-
-
-bool isConnectionInfoReady(void)
-{
-    bool res = g_connectionInfoReady;
-    g_connectionInfoReady = false;
-    return res;
-}
-
-
-bool isWpsReady(void)
-{
-    bool res = g_wpsReady;
-    g_wpsReady = false;
-    return res;
-}
-
-bool isPrngReady(void)
-{
-    bool res = g_prngReady;
-    g_prngReady = false;
-    return res;
-}
-
-#endif // USING_AP_SCAN
