@@ -169,9 +169,33 @@ int main ( void ){
   DisplayString("rtty/DspTU3\r\n");
   sprintf(StringBuf,"USB Baud: %u\r\n", UserConfig.UsbBaud);
   DisplayString(StringBuf);
-  if(0!=UserConfig.WfConnectOnBoot){
-    PrintString("Connecting to configured SSID");
-    WiFiConnect();        // Connect to configured SSID on boot
+  if(WifiGood){
+    if(0!=UserConfig.WfConnectOnBoot){
+      PrintString("Connecting to configured SSID");
+      MillisecondCounter=0;
+      while(MillisecondCounter<5000){  // Wait here for 5 seconds
+        WDT_Clear();  
+        WifiPoll();
+        DisplayPoll();      // Update display while waiting
+      }
+      WiFiConnect();        // Connect to configured SSID on boot
+      MillisecondCounter=0;
+      while(MillisecondCounter<5000){  // Wait here for 5 seconds
+        WDT_Clear();  
+        WifiPoll();
+        DisplayPoll();        // Update dsiplay while waiting
+      }
+      extern int WiFiConnected; // defined in wifi_event_stub.c
+      if(0==WiFiConnected){   // Did not connect, try again
+        WiFiConnect();        // Connect to configured SSID on boot
+      }
+    }
+  }// end WiFiGood  
+  MillisecondCounter=0;
+  while(MillisecondCounter<5000){  // Wait here for 5 seconds
+    WDT_Clear();  
+    WifiPoll();
+    DisplayPoll();        // Update dsiplay while waiting
   }
   DisplayClear();               // Clear display 
   TimeoutCounterMin=0;          // Set to zero so we ignore excessive time in above stuff
@@ -315,6 +339,7 @@ int main ( void ){
     } // endif Timer2TimeoutCounter
     if(Timer2TimeoutCounter>2){   // Don't need to handle audio for a while
                       // Use TimeoutCounterMin to see if this needs to be larger
+      WifiDisplayUpdate();    // Show WF if we are connected to an access point
       DisplayPoll();            // If something in display fifo, send it
       if(FpPollCounter<1){      // Time to poll front panel switches, LEDs, etc.
         PollSwitchesLeds();   // Go poll the switches and LEDs.

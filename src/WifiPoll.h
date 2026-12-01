@@ -7,6 +7,7 @@
 
 
 void WifiPoll(void); // Wifi stuff for main loop
+void WifiDisplayUpdate(void); // Puts WF or blank on top left corner indicating if Wifi is connected
 
 #endif
 
