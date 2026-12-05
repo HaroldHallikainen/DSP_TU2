@@ -3,11 +3,13 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "main.h"         // access to dprintf and StreingBuf
+#include "RTC.h"          // Code to set RTC based on NTP
 
 #include "driver/include/m2m_wifi.h" // For Wi-Fi events (like M2M_WIFI_RESP_GET_SYS_TIME)
 #include "socket/include/socket.h"   // For IP/DHCP events (like macro value 50)
 #include "winc1500/driver/include/m2m_wifi.h" // Exposes M2M_WIFI_RESP_DNS_RESOLVE
-
+#include "AutostartKos.h"// Stuff to capture autostart time
 
 // Local 19.4.4 macro value 50 mapping for the DHCP IP Assigned event
 #ifndef M2M_1944_IP_ASSIGNED
@@ -31,7 +33,7 @@ static uint8_t NumAps = 0;
 static uint8_t current_scan_index = 0;
 
 // Global structure variable to hold your last verified time payload
-tstrSystemTime g_last_validated_ntp_time;
+volatile tstrSystemTime g_last_validated_ntp_time;
 
 // Application variables to track leased network configurations
 uint32_t IpAddress = 0;
@@ -87,20 +89,21 @@ void app_wifi_handle_events(uint8_t eventCode, void *p_eventData)
             break;
 
         case M2M_WIFI_RESP_GET_SYS_TIME:
-            pstrTime = (tstrSystemTime *)p_eventData;
+          pstrTime = (tstrSystemTime *)p_eventData;
             
             // Only capture and print if the year has successfully passed uninitialized boundaries
-            if (pstrTime->u16Year > 0) 
-            {
-                dprintf("   EVENT: M2M_WIFI_SYS_TIME_EVENT\r\n");
-                dprintf("WiFi System Time: %u-%02u-%02uT%02u:%02u:%02u\r\n",
+            if (pstrTime->u16Year > 0){
+              dprintf("   EVENT: M2M_WIFI_SYS_TIME_EVENT\r\n");
+              dprintf("WiFi System Time: %u-%02u-%02uT%02u:%02u:%02u\r\n",
                         pstrTime->u16Year, pstrTime->u8Month, pstrTime->u8Day,
                         pstrTime->u8Hour, pstrTime->u8Minute, pstrTime->u8Second);
-                        
-                // Execute a safe data memory copy to your global structure variable
-                memcpy(&g_last_validated_ntp_time, pstrTime, sizeof(tstrSystemTime));
-                g_systemTimeValid = true;
-            }
+              g_last_validated_ntp_time = *pstrTime;
+              g_systemTimeValid = true;
+              if (AutostartTimeState == AUTOSTART_TIME_REQUESTED){
+                AutostartTime = *pstrTime;
+                  AutostartTimeState = AUTOSTART_TIME_VALID;
+              }
+           }
             break;
             
         case M2M_WIFI_RESP_SCAN_DONE:

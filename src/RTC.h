@@ -11,11 +11,12 @@
 #include "socket/include/socket.h"     // Handles TCP/UDP sockets and NTP
 #include <stdbool.h>   // Defines standard bool, true, and false
 
-void CaptureTime(void); // Capture current time from WiFi module
+// void CaptureTime(void); // Capture current time from WiFi module
+void CaptureAutostartTime(void);
 void append_time_to_tx_fifo(void); // Append time to ASCII transmit FIFO
 
-extern bool g_time_valid; // True if a new time is available after CaptureTime().)
-extern tstrSystemTime g_last_validated_ntp_time; // Copy of time structure from WiFi module
+extern volatile bool g_time_valid; // True if a new time is available after CaptureTime().)
+extern volatile tstrSystemTime g_last_validated_ntp_time; // Copy of time structure from WiFi module
 
 
 #if 0

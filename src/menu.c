@@ -189,7 +189,7 @@ void PollMenu(void){
           #define parameter UserConfig.MarkHoldThresh
           parameter+=.001*(double)EncoderCount; // Adjust it
           EncoderCount=0;             // Reset for next call
-          sprintf(StringBuf,"\f\017Mark Hold\r\nThreshold  \016%.3f",parameter);
+          sprintf(StringBuf,"\f\017    Mark Hold\r\nThreshold  \016%.3f",parameter);
           DisplayString(StringBuf); // Send updated line
         }  
       }

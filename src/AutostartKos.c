@@ -12,7 +12,8 @@
 
 
 uint32_t AutostartCounter=8000;    // Used to time shutdown and startup
-
+volatile eAutostartTimeState AutostartTimeState;  // Invalid, requested, valid
+volatile tstrSystemTime AutostartTime;    // time structure of when motor started
 
 
 void AutostartKos(double MsLevel){
@@ -33,8 +34,8 @@ void AutostartKos(double MsLevel){
   }else{                              // Not transmitting        
     if(1==AUTOSTART_LED_Get()){         // Autostart is enabled
       if((MsLevel>UserConfig.AutostartThresh)&&(SeqGoodChars>=UserConfig.AutostartSeqGoodChars)){ // above threshold and good characters, reload counter
-        if((0==AutostartCounter)&&(g_time_valid==false)){  // Newly started and Time not yet captured
-          CaptureTime();          // Capture the time we detected autostart        
+        if((0==AutostartCounter)&&(AutostartTimeState==AUTOSTART_TIME_INVALID)){  // Newly started and Time not yet captured
+          CaptureAutostartTime();          // Capture the time we detected autostart        
         }
         AutostartCounter=8000*UserConfig.AutostartShutdownSeconds;  // Set the timer on each qualification
       }else{
@@ -42,10 +43,10 @@ void AutostartKos(double MsLevel){
           AutostartCounter--;       // Decrement the counter
         }
       }
-      if(AutostartCounter<TimeStampInterval*8000){  // Less than TimeStampInterval (typ 5 seconds) til we time out
-        if(g_time_valid==true){     // We have a vlid time not yet printed
+      if(AutostartCounter<TimeStampInterval*8000){  // Less than TimeStampInterval (typ 15 seconds) til we time out
+        if (AutostartTimeState == AUTOSTART_TIME_VALID){     // We have a vlid time not yet printed
           append_time_to_tx_fifo(); // Print it. Should not hit KOS since loop key and sense will match.
-          g_time_valid=false;       // Prevent reprinting.
+          AutostartTimeState = AUTOSTART_TIME_INVALID;       // Prevent reprinting.
         }  
       }
       if(AutostartCounter>0){

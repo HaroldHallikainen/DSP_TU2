@@ -6,11 +6,12 @@
 #include "socket/include/socket.h"
 #include "fifo8.h"
 #include "BaudotUart.h"   // pAsciiTxFifo
+#include "AutostartKos.h"
 
 time_t unix_timestamp; // How many seconds since January 1, 1970
 
-bool g_time_valid=false; // True if a new time is available after CaptureTime().)
-tstrSystemTime g_last_validated_ntp_time; // Copy of time structure from WiFi module
+volatile bool g_time_valid=false; // True if a new time is available after CaptureTime().)
+volatile tstrSystemTime g_last_validated_ntp_time; // Copy of time structure from WiFi module
 
 #if 0
 #define NtpPollMinutes 60 // How many minutes between polls
@@ -62,14 +63,12 @@ int WifiTimeEventToRtc(t_wifiEventData *p_eventData){
 #endif
 
 
-void CaptureTime(void) {
-    g_time_valid = false; // Reset flag; current data is now stale
-    
-    // Request the fresh time asynchronously from the WINC1500
-    m2m_wifi_get_sytem_time(); 
-    
-    // Proceed immediately with opening the radio link and sending the header/text...
+void CaptureAutostartTime(void)
+{
+    AutostartTimeState = AUTOSTART_TIME_REQUESTED;
+    m2m_wifi_get_sytem_time();
 }
+
 
 
 /**
@@ -100,9 +99,11 @@ void fifo_push_year_ascii(uint16_t value) {
  * Call this inside your low-priority 3-second KOS timeout block.
  * It stages the text directly behind whatever the user typed.
  */
+extern volatile bool g_systemTimeValid;
+
 void append_time_to_tx_fifo(void) {
   // Only append if the WINC1500 callback successfully returned fresh data
-  if (g_time_valid) {
+  if (g_systemTimeValid) {
     Fifo8PutString(pAsciiTxFifo,"\r\rPrinter started at ");  // Baudot conversion converts CR to CRLF 
     fifo_push_year_ascii(g_last_validated_ntp_time.u16Year );
     Fifo8PutString(pAsciiTxFifo,"-");
@@ -118,6 +119,6 @@ void append_time_to_tx_fifo(void) {
     fifo_push_u8_ascii(g_last_validated_ntp_time.u8Second);
     Fifo8PutString(pAsciiTxFifo," UTC\r\r\r\r"); // 
     // Clear flag so this specific time snapshot isn't sent twice
-    g_time_valid = false; 
+    g_systemTimeValid = false; 
   }
 }
